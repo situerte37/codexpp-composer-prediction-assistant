@@ -11,9 +11,6 @@ function localPredictionHistory(win, normalize) {
   // suggestion can still be read until a complete new value is staged.
   const bundles="abcdef", partSize=550, partLimit=16;
   const partKey=(row,bank,index)=>row.id+".long."+bank+"."+index;
-  function dropParts(row,bank,n=partLimit) {
-    for(let i=0;i<n;i++) row.store.dropTurn(partKey(row,bank,i),row.turn);
-  }
   function reference(ref,order) {
     return JSON.stringify({parts:ref,h:order?.length>1?order:undefined});
   }
@@ -22,7 +19,7 @@ function localPredictionHistory(win, normalize) {
         !Number.isInteger(ref.count) || ref.count<1 || ref.count>partLimit ||
         typeof ref.tag!=="string" || !/^[a-f0-9-]{36}$/i.test(ref.tag)) return null;
     const pieces=await Promise.all(Array.from({length:ref.count},async(_,i)=>{
-      const name=partKey(row,ref.bank,i),record=await row.store.read(name,row.turn,row.store.snapshot(name));
+      const name=partKey(row,ref.bank,i),record=await row.store.read(name,row.turn);
       const prefix=ref.tag+":"+i+":";
       return record?.startsWith(prefix)?record.slice(prefix.length):null;
     }));
@@ -61,7 +58,7 @@ function localPredictionHistory(win, normalize) {
 
   async function read(row,t) {
     const {store,id,turn} = row;
-    const revision = store.snapshot(id);
+    const revision = await store.snapshot(id);
     const empty = {revision,entries:[],choice:null};
     if (!revision) return empty;
     // Consult only this turn's selected record and its current ordering.
@@ -69,7 +66,7 @@ function localPredictionHistory(win, normalize) {
     catch { return empty; }
     async function entry(slot) {
       const name = key(row,slot);
-      const value = await store.read(name,turn,slot === "0" ? revision : store.snapshot(name));
+      const value = await store.read(name,turn,slot === "0" ? revision : undefined);
       if (!value) return null;
       let obj;
       try { obj = JSON.parse(value); } catch { return null; }
@@ -87,107 +84,92 @@ function localPredictionHistory(win, normalize) {
     const order = typeof h === "string" && /^[0-8]{2,5}$/.test(h) && h.includes("0") &&
       new Set(h).size === h.length ? h : "0";
     const entries = await Promise.all([...order].map(slot=>slot==="0" ? head : entry(slot)));
-    if (store.snapshot(id) !== revision) return empty;
+    if (await store.snapshot(id) !== revision) return empty;
     const valid=entries.filter(e=>e?.item);
     return {revision,choice:head.item||valid.at(-1)?.item||null,entries:valid};
   }
 
-  // Serialize writers per account and conversation. The visible choice is the
-  // commit point. Write older records first, without overwriting any live slot.
+  // Assemble the entire update in memory. Keep unchanged ciphertext by key.
+  // The vault swaps the manifest and its chunks in a single database transaction.
   async function write(row,t,previous,result,live,selecting) {
     const {store,id,turn} = row;
     async function commit() {
       if (!live() || !eligible(t,result)) return false;
       const saved = await read(row,t);
-      const valid = () => live() && store.snapshot(id) === saved.revision;
-      if (!valid()) return false;
-      const prior = saved.entries.map(e=>e.item);
-      // Navigation from a stale second window must not resurrect evicted items.
-      if (selecting && !prior.some(x=>x.responseId===result.responseId)) return false;
+      if (!live()) return false;
+      const prior = saved.entries.map(e => e.item);
+      if (selecting && !prior.some(x => x.responseId === result.responseId)) return false;
       const list = merge(t,...prior,previous,result);
       if (!list.includes(result)) return false;
-      const used = new Set(saved.entries.map(e=>e.slot));
-      const spare = [...slots].filter(slot=>!used.has(slot));
-      const staged = [], order = [];
-      const usedBanks=new Set(saved.entries.map(e=>e.parts?.bank).filter(Boolean));
-      const keptBanks=new Set();
-      let committed = false, pendingBank;
-      async function serialize(item,sequence) {
-        const ordinary=encode(item,sequence);
-        if (ordinary) return ordinary;
-        const existing=saved.entries.find(e=>e.parts && e.item.responseId===item.responseId && e.item.text===item.text);
+      const used = new Set(saved.entries.map(e => e.slot));
+      const spare = [...slots].filter(slot => !used.has(slot));
+      const banks = new Set(saved.entries.map(e => e.parts?.bank).filter(Boolean));
+      const order = [], add = new Map(), keep = new Set();
+      const matching = (entry, item) => entry.item.responseId === item.responseId &&
+        entry.item.text === item.text;
+      function include(ref) {
+        if (!ref) return;
+        for (let i=0; i<ref.count; i++) keep.add(partKey(row, ref.bank, i));
+      }
+      function encodeItem(item, sequence) {
+        const record = encode(item, sequence);
+        if (record) return record;
+        const existing = saved.entries.find(entry => entry.parts && matching(entry, item));
         if (existing) {
-          keptBanks.add(existing.parts.bank);
-          return reference(existing.parts,sequence);
+          include(existing.parts);
+          return reference(existing.parts, sequence);
         }
-        // Never stage an uncommitted, oversized predecessor in preference to
-        // the actual result. A previously saved long entry is reused above.
-        if (item!==result || !win.crypto?.randomUUID) return null;
-        const {text,responseId,hostKind}=item;
-        const raw=JSON.stringify({text,responseId,hostKind});
-        if (raw.length>partSize*partLimit) return null;
-        const bank=[...bundles].find(b=>!usedBanks.has(b));
-        if (!bank) return null;
-        const ref={bank,tag:win.crypto.randomUUID(),count:0};
-        pendingBank=bank;
-        for(let start=0;start<raw.length;) {
-          if (ref.count>=partLimit || !valid()) return null;
-          let end=Math.min(raw.length,start+partSize);
-          if (end<raw.length && /[\uD800-\uDBFF]/u.test(raw[end-1])) end--;
-          const name=partKey(row,bank,ref.count);
-          const part=ref.tag+":"+ref.count+":"+raw.slice(start,end);
-          if (!await store.write(name,turn,part,store.snapshot(name),valid)) return null;
-          ref.count++;start=end;
+        if (item !== result || !win.crypto?.randomUUID) return null;
+        const {text,responseId,hostKind} = item;
+        const raw = JSON.stringify({text,responseId,hostKind});
+        const bank = [...bundles].find(b => !banks.has(b));
+        if (!bank || raw.length > partSize * partLimit) return null;
+        const ref = {bank, tag:win.crypto.randomUUID(), count:0};
+        let start = 0;
+        while (start < raw.length) {
+          if (ref.count >= partLimit) return null;
+          let end = Math.min(raw.length, start + partSize);
+          if (end < raw.length && /[\uD800-\uDBFF]/u.test(raw[end-1])) end--;
+          const index = ref.count++;
+          add.set(partKey(row,bank,index), ref.tag + ":" + index + ":" + raw.slice(start, end));
+          start = end;
         }
-        const check=await unpack(row,ref);
-        if (check?.text!==text || check.responseId!==responseId || check.hostKind!==hostKind) return null;
-        keptBanks.add(bank);
-        return reference(ref,sequence);
+        include(ref);
+        return reference(ref, sequence);
       }
-      try {
-        for (const item of list) {
-          if (item === result) { order.push("0");continue; }
-          const old = saved.entries.find(e=>e.slot!=="0" && e.item.responseId===item.responseId && e.item.text===item.text);
-          if (old) {
-            if (old.parts) keptBanks.add(old.parts.bank);
-            order.push(old.slot);continue;
-          }
-          const value = await serialize(item);
-          // A long native suggestion can remain in memory without preventing
-          // the next, shorter choice from being saved across restarts.
-          if (!value) continue;
-          const slot = spare.shift();
-          if (!slot || !valid()) return false;
-          const name = key(row,slot);
-          if (!await store.write(name,turn,value,store.snapshot(name),valid)) return false;
-          staged.push(slot);
-          order.push(slot);
+      for (const item of list) {
+        if (item === result) {
+          order.push("0");
+          continue;
         }
-        const value = await serialize(result,order.join(""));
-        if (!value || !valid()) return false;
-        committed = await store.write(id,turn,value,saved.revision,valid);
-        if (committed) {
-          for (const slot of slots) if (!order.includes(slot)) store.dropTurn(key(row,slot),turn);
-          for (const bank of usedBanks) if (!keptBanks.has(bank)) dropParts(row,bank);
+        const old = saved.entries.find(e => e.slot !== "0" && matching(e,item));
+        if (old) {
+          include(old.parts);
+          keep.add(key(row,old.slot));
+          order.push(old.slot);
+          continue;
         }
-        return committed;
-      } finally {
-        if (!committed) for (const slot of staged) store.dropTurn(key(row,slot),turn);
-        if (!committed && pendingBank) dropParts(row,pendingBank);
+        const raw = encodeItem(item);
+        if (!raw) continue;
+        const slot = spare.shift();
+        if (!slot) return false;
+        const name = key(row,slot);
+        add.set(name,raw);
+        keep.add(name);
+        order.push(slot);
       }
+      const head = encodeItem(result,order.join(""));
+      if (!head || !live()) return false;
+      return store.write(id,turn,head,saved.revision,live,{add,keep});
     }
-    return exclusive(id, commit);
+    return exclusive(id,commit);
   }
   function exclusive(id, action) {
     const locks = win.navigator?.locks;
     return locks?.request ? locks.request("composer.assistant:v2:history:" + id, action) : action();
   }
-  function retire(row, current) {
-    return exclusive(row.id, () => { if (current()) drop(row); });
+  function drop(row,current) {
+    return exclusive(row.id, () => row.store.dropTurn(row.id,row.turn,current));
   }
-  function drop(row) {
-    for (const slot of "0"+slots) row.store.dropTurn(key(row,slot),row.turn);
-    for (const bank of bundles) dropParts(row,bank);
-  }
-  return { read,write,drop,retire,merge,same,eligible };
+  return { read,write,drop,retire:drop,merge,same,eligible };
 }

@@ -444,9 +444,10 @@ function attachSuggestionPanel(services, env) {
       const auth=original.isEnabledByRemoteConfig();
       let permitted;
       try { permitted=await auth; } finally { auth?.[Symbol.dispose]?.(); }
+      if (await store.snapshot(id) !== initial) return null;
       const latest=snapshot(runtime,doc,t);
       if (!permitted || !alive() || !options.cache || current!==version || !latest?.ready ||
-          !sameSession(identity,latest) || store.snapshot(id)!==initial) return null;
+          !sameSession(identity,latest)) return null;
       if (!inlineText(data)) {
         if (!options.manual) return null;
         const s=inspect();
