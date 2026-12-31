@@ -1,0 +1,47 @@
+{
+  "id": "composer-prediction-assistant",
+  "name": "输入框预测助手",
+  "version": "2.0.0",
+  "description": "本轮预测与超时补试，可一键优化草稿、在光标处续写或撤销。仅填入，不自动发送。非商业免费，商用须事先取得作者书面授权。",
+  "author": "situerte37",
+  "repository": "situerte37/codexpp-composer-prediction-assistant",
+  "homepage": "https://github.com/situerte37/codexpp-composer-prediction-assistant",
+  "license": "LicenseRef-Situerte37-NonCommercial-1.0",
+  "keywords": [
+    "预测",
+    "续写",
+    "提示词优化",
+    "composer"
+  ],
+  "renderer": [
+    "generation.js",
+    "fresh.js",
+    "vault.js",
+    "history.js",
+    "draft.js",
+    "prompts.js",
+    "picker.js",
+    "controls.js",
+    "prediction.js"
+  ],
+  "engines": {
+    "codexpp": 1
+  },
+  "replaces": [
+    "native-predictions"
+  ],
+  "backend": {
+    "script": "options.mjs"
+  },
+  "preload": {
+    "scripts": [
+      "prediction.js"
+    ],
+    "reloadOnLaunch": false
+  },
+  "permissions": {
+    "routes": [
+      "/diagnostics/log"
+    ]
+  }
+}
