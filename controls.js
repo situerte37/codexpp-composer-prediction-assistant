@@ -169,7 +169,7 @@ function attachSuggestionPanel(services, env) {
   const picker = localPredictionPicker(doc,win,marker,inspectPanel,insertChoice,action=>manualClick(action,true),assistDraft,changed);
   const style = doc.createElement("style");
   style.dataset.codexPlusExt = marker;
-  style.textContent = [
+  const css = [
     'button[data-local-prediction]{display:inline-flex!important;align-items:center;justify-content:center;gap:4px;',
     'flex:none;height:28px;width:auto!important;padding:0 7px;box-sizing:border-box;white-space:nowrap;',
     'background:transparent;color:var(--color-text-primary,#e7e7e7);font:inherit;font-size:12px;',
@@ -208,7 +208,8 @@ function attachSuggestionPanel(services, env) {
     'button[data-local-prediction][data-edit=true][data-narrow=true] svg{display:none}',
     picker.css
   ].join("");
-  doc.head.appendChild(style);
+  style.textContent = css;
+  doc.head?.appendChild(style);
   let disposed = false, button, anchor, label, uiFrame = 0, fallbackTimer = 0, active = null;
   let options = { manual: false, cache: false }, version = 0, settingsRead = 0;
   let lastSaved, pendingClick = null, manualFailed, hasWarned = false, scopeNotice = false, routeNotice;
@@ -256,6 +257,70 @@ function attachSuggestionPanel(services, env) {
   }
   const stores = new Map();
   const alive = () => !disposed && own();
+  // The host can ignore mutations of extension-owned nodes. Reuse the
+  // original nodes and listeners so losing a toolbar never restarts a job.
+  let sheetRules = style.sheet?.cssRules.length;
+  let watchedHead, watchedParent, watchedButton, watchedPager;
+  const observer = typeof win.MutationObserver === "function"
+    ? new win.MutationObserver(records => repairPresentation(
+        records.some(record => record.target === doc.head || style.contains(record.target))))
+    : null;
+
+  function watchPresentation() {
+    if (!observer || !alive()) return;
+    const parent = anchor?.parentElement;
+    if (watchedHead === doc.head && watchedParent === parent &&
+        watchedButton === button && watchedPager === pager) return;
+    observer.disconnect();
+    watchedHead = doc.head; watchedParent = parent;
+    watchedButton = button; watchedPager = pager;
+    if (doc.head) observer.observe(doc.head, {childList:true});
+    observer.observe(style, {childList:true, characterData:true, subtree:true,
+      attributeFilter:["disabled","media","type"]});
+    if (parent) observer.observe(parent, {childList:true});
+    for (const node of [button,pager?.root,pager?.count,pager?.extend]) {
+      if (node) observer.observe(node, {childList:true,attributeFilter:["hidden","style"]});
+    }
+  }
+
+  function reveal(node) {
+    if (node.hidden) node.hidden = false;
+    const inline = node.style;
+    if (inline.display === "none") inline.removeProperty("display");
+    if (inline.visibility === "hidden") inline.removeProperty("visibility");
+    if (inline.opacity === "0") inline.removeProperty("opacity");
+  }
+
+  function repairPresentation(verify) {
+    if (!alive()) return;
+    if (doc.head) {
+      if (style.parentNode !== doc.head) doc.head.appendChild(style);
+      for (const key of ["disabled","media","type"])
+        if (style.hasAttribute(key)) style.removeAttribute(key);
+      if (style.sheet?.disabled) style.sheet.disabled = false;
+      if (style.firstChild?.data !== css || style.childNodes.length !== 1 ||
+          (verify && sheetRules && style.sheet && style.sheet.cssRules.length !== sheetRules)) {
+        style.textContent = css;
+      }
+      sheetRules ??= style.sheet?.cssRules.length;
+    }
+    if (!options.manual || !button || !anchor?.isConnected || anchor !== active?.add) return;
+    if (anchor.nextElementSibling !== button) anchor.after(button);
+    reveal(button);
+    if (label.parentNode !== button || !button.querySelector("svg"))
+      button.replaceChildren(makeRefreshMark(doc),label);
+    if (!pager || pager.group !== recent) return;
+    const {root,count,number,extend,prev,next} = pager;
+    if (button.nextElementSibling !== root) button.after(root);
+    if (count.parentNode !== root || prev.parentNode !== root || next.parentNode !== root)
+      root.append(prev,count,next);
+    if (number.parentNode !== count) count.appendChild(number);
+    reveal(root); reveal(count);
+    if (button.dataset.edit === "true") {
+      if (extend.parentNode !== root) root.prepend(extend);
+      reveal(extend);
+    }
+  }
   const announce = message => { if (alive()) services.notify(message); };
   function failureNote(error) {
     // Only return a fixed description. Server error details can contain
@@ -1025,7 +1090,8 @@ function attachSuggestionPanel(services, env) {
     }
     active=s;
     if (!s || !options.manual) { removeButton();return; }
-    if (!button?.isConnected || anchor!==s.add || s.add.nextElementSibling!==button) createButton(s.add);
+    if (!button || anchor!==s.add) createButton(s.add);
+    else repairPresentation(false);
     if (!s.home && s.token && (!routeNotice || routeNotice==="loading" || routeNotice==="not_ready")) {
       const next=sampler.readiness(s);
       if (next!==routeNotice) note("refresh_route_"+next);
@@ -1128,7 +1194,11 @@ function attachSuggestionPanel(services, env) {
     if (fallbackTimer) win.clearTimeout(fallbackTimer);
     uiFrame=0;fallbackTimer=0;
     if (disposed) return;
-    try { scan(); } catch { removeButton(); if (!scopeNotice) {scopeNotice=true;note("scan_error");} }
+    try {
+      scan();
+      if (!button) repairPresentation(false);
+    } catch { removeButton(); if (!scopeNotice) {scopeNotice=true;note("scan_error");} }
+    watchPresentation();
   }
   function apply(next) {
     if (disposed) return;
@@ -1139,7 +1209,7 @@ function attachSuggestionPanel(services, env) {
     }
     options=next;flush();
   }
-  async function readSwitches() {
+  async function readSwitches(initial = false) {
     const ticket=++settingsRead;
     try {
       const s=await services.preferences();
@@ -1152,7 +1222,12 @@ function attachSuggestionPanel(services, env) {
         } catch { warnCache(); }
       }
     } catch {
-      if (ticket===settingsRead && !disposed) { apply({manual:false,cache:false});note("settings_error"); }
+      if (ticket===settingsRead && !disposed) {
+        apply({manual:false,cache:false});note("settings_error");
+        if (initial === true) services.defer(() => {
+          if (alive() && ticket === settingsRead) void readSwitches();
+        }, 1200);
+      }
     }
   }
   services.observe(changed, readSwitches, key => {
@@ -1171,11 +1246,25 @@ function attachSuggestionPanel(services, env) {
   for (const name of ["beforeinput","input","compositionstart","compositionend","keyup","paste","drop","visibilitychange"]) services.listen(doc,name,changed,true);
   services.listen(win,"resize",changed);
   services.listen(doc,"selectionchange",()=>{ if (assist || hasWords(active)) changed(); });
-  void readSwitches();
+  watchPresentation();
+  void readSwitches(true);
+  // A first paint may race the settings bridge or precede the editor.
+  // Inspect once after startup, then rely on host scans and local DOM events.
+  services.defer(() => {
+    if (!alive()) return;
+    repairPresentation(true);
+    if (!options.manual) return;
+    const expected = surface();
+    if (!expected) return;
+    if (expected.add !== anchor || !button?.offsetWidth ||
+        (active?.token && !pager?.count.offsetWidth)) changed();
+    else note("startup_controls_checked");
+  }, 1200);
   changed();
   return { remember:onPrediction, nativeStatus, recoverPrediction, restore, canRestore: () => options.cache, changed, dispose() {
     for (const job of manualJobs.values()) job.abort.abort();
     manualJobs.clear();
+    observer?.disconnect();
     disposed=true;version++;pendingClick?.abort.abort();discardAssist();stores.clear();lastSaved=null;recent=null;draft.forget();
     if (uiFrame) win.cancelAnimationFrame(uiFrame);
     if (fallbackTimer) win.clearTimeout(fallbackTimer);

@@ -4,9 +4,11 @@
 
 在 [Codex++](https://github.com/BigPizzaV3/CodexPlusPlus) 中用已登录的官方账号，为本地对话生成下一条建议、续写或优化草稿。点选建议或改写只影响输入框，不会替你发送消息
 
-**当前版本 2.0.1**　[下载扩展包](https://github.com/situerte37/codexpp-composer-prediction-assistant/releases/download/v2.0.1/composer-prediction-assistant-v2.0.1.zip) · [查看源码](https://github.com/situerte37/codexpp-composer-prediction-assistant)
+**当前版本 2.0.2**　[下载扩展包](https://github.com/situerte37/codexpp-composer-prediction-assistant/releases/download/v2.0.2/composer-prediction-assistant-v2.0.2.zip) · [查看源码](https://github.com/situerte37/codexpp-composer-prediction-assistant)
 
-2.0.1 修复了重新启动后偶尔只有后台预测在运行、输入框按钮没有出现的问题。现在等待输入框代码就绪后再登记界面，保留原来的会话和建议
+2.0.2 启动时自动检查预测工具栏。如果界面重绘移除了按钮或样式，扩展会在原处恢复控件，保留草稿、当前预测和已打开的建议列表。修复不会请求模型、发送消息或刷新整个窗口
+
+2.0.1 已修复启动时偶尔只有后台预测运行、未显示工具栏的问题
 
 ## 安装与停用
 
@@ -15,11 +17,11 @@
 3. 在 Codex 中打开「显示预测消息」。在 Codex++ 中启用增强和「手动生成或刷新预测」。想在重开会话后找回本轮建议，再打开「在本机保留未采纳的预测」
 4. 通过 Codex++ 启动 Codex，保留官方直登。已经在普通窗口工作时，先等当前任务结束，再完全退出 Codex 并从 Codex++ 打开
 
-手动安装时，请下载发布页的 `composer-prediction-assistant-v2.0.1.zip`。在 Windows 中解压到 `%APPDATA%\Codex++\user_scripts\composer-prediction-assistant`，确保 `codexpp.json` 直接位于该目录下。回到「本地」刷新列表，按上面的第 2 步继续
+手动安装时，请下载发布页的 `composer-prediction-assistant-v2.0.2.zip`。在 Windows 中解压到 `%APPDATA%\Codex++\user_scripts\composer-prediction-assistant`，确保 `codexpp.json` 直接位于该目录下。回到「本地」刷新列表，按上面的第 2 步继续
 
 扩展会接替 Codex++ 自带的输入预测。无需添加 API 供应商。请勿同时启用接管同一输入框的其他扩展。要停用时，在 Codex++ 的本地拓展列表中关闭「输入框预测助手」
 
-从 2.0.0 更新时保留本轮已加密的建议。在社区拓展中检查更新，手动安装请先停用旧副本。如果旧版已经缺少按钮、管理器提示需要整页刷新，等任务完成后完全退出 Codex，再从 Codex++ 启动。无需切换账号或清理会话
+从 2.0.0 或 2.0.1 更新时保留本轮已加密的建议。在社区拓展中检查更新，手动安装请先停用旧副本。如果旧版已经缺少按钮、管理器提示需要整页刷新，等任务完成后完全退出 Codex，再从 Codex++ 启动。无需切换账号或清理会话
 
 2.0 系列独立管理缓存，不读取或删除 1.9.0 及其他扩展保存的建议。原有会话和草稿仍由 Codex 管理
 
