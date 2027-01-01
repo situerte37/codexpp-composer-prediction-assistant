@@ -635,11 +635,14 @@
     const key = Symbol.for('composer-prediction-assistant.v2');
     const entry = 'app://-/assets/348410.b2dfa1a12d.js';
     const delays = [50, 120, 250, 500, 1000, 2000, 4000, 6000, 8000];
-    const api = typeof codexPlus !== 'undefined' ? codexPlus : window.codexPlus;
-    const renderer = typeof api?.extension === 'function';
-    const preload = typeof codexPlusPreload !== 'undefined' ||
-      typeof window.codexPlusPreload !== 'undefined';
-    if (!renderer && !preload) return;
+    // The bridge can exist before the host has entered our renderer scope.
+    // The preload is a separate execution of this file without the UI bundle.
+    // Registering there would create an anonymous instance without cleanup.
+    const ui = typeof mountLocalPredictionUI === 'function' ? mountLocalPredictionUI : null;
+    const preload = !ui && (typeof codexPlusPreload !== 'undefined' ||
+      typeof window.codexPlusPreload !== 'undefined');
+    const api = preload ? null : (typeof codexPlus !== 'undefined' ? codexPlus : window.codexPlus);
+    if (!preload && typeof api?.extension !== 'function') return;
 
     function makeSession() {
       let phase = 'idle';
@@ -683,9 +686,15 @@
         if (!live() || !context || notified ||
             (phase !== 'ready' && phase !== 'unsupported')) return;
         notified = true;
-        if (phase === 'ready' && mount) {
+        if (phase === 'ready') {
           try {
-            handle.bindUI(env => live() && phase === 'ready' ? mount(context, env) : null);
+            if (!mount) throw new Error('Missing composer UI');
+            handle.bindUI(env => {
+              if (!live() || phase !== 'ready') return null;
+              const panel = mount(context, env);
+              if (!panel) throw new Error('Composer UI did not mount');
+              return panel;
+            });
           } catch {
             phase = 'unsupported';
             release(handle);
@@ -771,7 +780,7 @@
     }
 
     const session = window[key] || (window[key] = makeSession());
-    if (renderer) session.register(api, typeof mountLocalPredictionUI === 'function' ? mountLocalPredictionUI : null);
-    else session.start();
+    if (preload) session.start();
+    else session.register(api, ui);
   })();
 })();
