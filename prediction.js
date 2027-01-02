@@ -633,7 +633,9 @@
         ('host' in page && page.host !== '-') || page.port) return;
 
     const key = Symbol.for('composer-prediction-assistant.v2');
-    const entry = 'app://-/assets/348410.b2dfa1a12d.js';
+    // A store update can change the bundle hash without changing the loader.
+    // Only reuse the host page's single matching module, never a guessed URL.
+    const entryPattern = /^app:\/\/-\/assets\/348410\.[0-9a-f]{10}\.js$/;
     const delays = [50, 120, 250, 500, 1000, 2000, 4000, 6000, 8000];
     // The bridge can exist before the host has entered our renderer scope.
     // The preload is a separate execution of this file without the UI bundle.
@@ -716,7 +718,10 @@
         let result;
         try {
           const scripts = document.querySelectorAll('script[type="module"][src]');
-          if (Array.prototype.some.call(scripts, script => script.src === entry)) {
+          const entries = Array.from(scripts, script => script.src)
+            .filter(src => typeof src === 'string' && entryPattern.test(src));
+          if (entries.length === 1) {
+            const [entry] = entries;
             const module = await import(entry);
             if (!live()) return;
             const runtime = module.__webpack_require__;

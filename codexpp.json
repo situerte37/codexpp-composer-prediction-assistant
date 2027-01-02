@@ -1,7 +1,7 @@
 {
   "id": "composer-prediction-assistant",
   "name": "输入框预测助手",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "本轮预测与超时补试，可一键优化草稿、在光标处续写或撤销。仅填入，不自动发送。非商业免费，商用须事先取得作者书面授权。",
   "author": "situerte37",
   "repository": "situerte37/codexpp-composer-prediction-assistant",

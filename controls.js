@@ -1235,6 +1235,17 @@ function attachSuggestionPanel(services, env) {
     const off = {manual:false, cache:false};
     apply(key ? {...options, [key]:false} : off);
   });
+  // A new draft can have an editor before a model or a turn is available.
+  // Local IME handling requires only the focused editor, never a prediction.
+  function inputView() {
+    if (active?.controller?.view?.dom===doc.activeElement) return active.controller.view;
+    const root=doc.activeElement?.closest?.("[data-codex-composer-root]");
+    if (!root) return null;
+    const target=env.composerSurface(doc);
+    if (target?.root!==root) return null;
+    return env.activeComposer(doc,target.id,target.home ? root : null)?.controller?.view;
+  }
+  preserveComposerSelection(doc,services.listen,inputView,runtime.c.olON?.exports);
   for (const name of ["beforeinput","compositionstart","paste","drop"]) services.listen(doc,name,event=>{
     if (pendingClick?.state.editor?.contains(event.target)) {
       if (pendingClick.local) pendingClick.abort.abort();

@@ -1,5 +1,84 @@
 // SPDX-License-Identifier: LicenseRef-Situerte37-NonCommercial-1.0
 // Copyright (c) 2026-2027 situerte37. Commercial use requires prior written permission.
+// Inspect the proposed native undo without applying it. Never roll back
+// another step, a different document, or a different cursor position.
+function restoreComposerStep(view,prior,history) {
+  if (typeof history?.t!=="function") return;
+  const current=view.state;
+  history.t(current,tr=>{
+    if (view.state!==current || !tr.doc.eq(prior.doc) || !tr.selection.eq(prior.selection)) return;
+    // Preserve an existing redo branch. A cancelled candidate must not
+    // itself become a redoable deletion or duplicate insertion.
+    const key=history.N, saved=key?.getState?.(prior), meta=key && tr.getMeta(key);
+    if (saved && meta?.historyState) tr.setMeta(key,{...meta,historyState:saved});
+    view.dispatch(tr);
+  });
+}
+
+// At a non-inclusive mark boundary (notably pasted text), the editor can
+// create a mark cursor while handling compositionstart. Chromium then sees
+// an insertion point instead of the user's range. Restore only a selection
+// lost within that same event. The IME still owns all text and undo steps.
+function preserveComposerSelection(doc,listen,currentView,history) {
+  const starts=new WeakMap();
+  listen(doc,"compositionstart",event=>{
+    starts.delete(event.target);
+    const sel=doc.getSelection();
+    if (!event.isTrusted || !sel || sel.isCollapsed || sel.rangeCount!==1) return;
+    const view=currentView();
+    if (!view || view.isDestroyed || view.composing || !view.editable ||
+        view.dom!==event.target || doc.activeElement!==view.dom) return;
+    const {doc:before,selection}=view.state, {from,to}=selection;
+    const range=sel.getRangeAt(0);
+    if (from>=to || !view.dom.contains(range.commonAncestorContainer) ||
+        view.posAtDOM(range.startContainer,range.startOffset,1)!==from ||
+        view.posAtDOM(range.endContainer,range.endOffset,-1)!==to) return;
+    let textOnly=true;
+    before.nodesBetween(from,to,node=>{
+      if (node.isAtom && !node.isText && node.type.name!=="hard_break") textOnly=false;
+      return textOnly;
+    });
+    if (!textOnly) return;
+    // Otherwise a replacement next to a recent edit can absorb that edit
+    // into the same history group. This transaction does not change text.
+    if (history?.N?.getState?.(view.state)?.prevTime && typeof history._==="function")
+      view.dispatch(history._(view.state.tr));
+    if (view.state.doc===before && view.state.selection.eq(selection))
+      starts.set(event.target,{view,state:view.state});
+  },true);
+  listen(doc,"compositionstart",event=>{
+    const start=starts.get(event.target);
+    if (!start) return;
+    const {view,state}=start, {selection}=state, sel=doc.getSelection();
+    if (!sel?.isCollapsed || !view.dom.contains(sel.focusNode) || view.isDestroyed ||
+        currentView()!==view || doc.activeElement!==view.dom || !view.composing ||
+        view.state.doc!==state.doc || !selection.eq(view.state.selection)) return;
+    const left=view.domAtPos(selection.from,1), right=view.domAtPos(selection.to,-1);
+    sel.setBaseAndExtent(left.node,left.offset,right.node,right.offset);
+  },false);
+  // A cancelled preedit can leave just the selection deleted.
+  listen(doc,"beforeinput",event=>{
+    const start=starts.get(event.target);
+    if (!start) return;
+    if (!event.isTrusted || event.inputType!=="insertCompositionText") {
+      starts.delete(event.target);
+      return;
+    }
+    if (event.data) start.started=true;
+    start.cancel=start.started && event.data==="";
+  },true);
+  listen(doc,"compositionend",event=>{
+    const start=starts.get(event.target);
+    starts.delete(event.target);
+    if (!start?.cancel || event.data) return;
+    const {view,state}=start;
+    if (currentView()!==view || view.isDestroyed || view.composing || !view.editable ||
+        doc.activeElement!==view.dom || !view.state.doc.eq(state.tr.deleteSelection().doc)) return;
+    restoreComposerStep(view,state,history);
+  },false);
+  listen(doc,"blur",event=>starts.delete(event.target),true);
+}
+
 // Only a chosen row or an explicit quick rewrite may edit the active draft.
 // Automatic predictions, navigation and cache restoration never do.
 function localPredictionDraft(runtime,doc) {

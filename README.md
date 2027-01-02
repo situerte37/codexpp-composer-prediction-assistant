@@ -4,7 +4,9 @@
 
 在 [Codex++](https://github.com/BigPizzaV3/CodexPlusPlus) 中用已登录的官方账号，为本地对话生成下一条建议、续写或优化草稿。点选建议或改写只影响输入框，不会替你发送消息
 
-**当前版本 2.0.2**　[下载扩展包](https://github.com/situerte37/codexpp-composer-prediction-assistant/releases/download/v2.0.2/composer-prediction-assistant-v2.0.2.zip) · [查看源码](https://github.com/situerte37/codexpp-composer-prediction-assistant)
+**当前版本 2.0.3**　[下载扩展包](https://github.com/situerte37/codexpp-composer-prediction-assistant/releases/download/v2.0.3/composer-prediction-assistant-v2.0.3.zip) · [查看源码](https://github.com/situerte37/codexpp-composer-prediction-assistant)
+
+2.0.3 修复 Codex 更新后预测工具栏无法加载的问题。选中一段文字后用语音或输入法替换，即使选到粘贴内容的末尾，也能保留原来的替换范围。未选文字时仍在光标处插入
 
 2.0.2 启动时自动检查预测工具栏。如果界面重绘移除了按钮或样式，扩展会在原处恢复控件，保留草稿、当前预测和已打开的建议列表。修复不会请求模型、发送消息或刷新整个窗口
 
@@ -17,7 +19,7 @@
 3. 在 Codex 中打开「显示预测消息」。在 Codex++ 中启用增强和「手动生成或刷新预测」。想在重开会话后找回本轮建议，再打开「在本机保留未采纳的预测」
 4. 通过 Codex++ 启动 Codex，保留官方直登。已经在普通窗口工作时，先等当前任务结束，再完全退出 Codex 并从 Codex++ 打开
 
-手动安装时，请下载发布页的 `composer-prediction-assistant-v2.0.2.zip`。在 Windows 中解压到 `%APPDATA%\Codex++\user_scripts\composer-prediction-assistant`，确保 `codexpp.json` 直接位于该目录下。回到「本地」刷新列表，按上面的第 2 步继续
+手动安装时，请下载发布页的 `composer-prediction-assistant-v2.0.3.zip`。在 Windows 中解压到 `%APPDATA%\Codex++\user_scripts\composer-prediction-assistant`，确保 `codexpp.json` 直接位于该目录下。回到「本地」刷新列表，按上面的第 2 步继续
 
 扩展会接替 Codex++ 自带的输入预测。无需添加 API 供应商。请勿同时启用接管同一输入框的其他扩展。要停用时，在 Codex++ 的本地拓展列表中关闭「输入框预测助手」
 
@@ -39,7 +41,7 @@
 - 仅主动请求编辑时才把相关草稿文字交给模型。优化使用整份草稿或选区，续写使用光标两侧文本。已有会话还会附上本轮问答。首条草稿不会借用其他会话。扩展只主动提取文字，不主动附加文件或图片。兼容模式下由 Codex 决定随请求提供的会话上下文。请勿在草稿中写入密钥等敏感信息
 - 打开本机保留后，使用浏览器的 Web Crypto 加密本轮建议。密钥和密文保存在本机的 IndexedDB 中，整条建议一次提交，防止多窗口互相覆盖，按账号、会话和轮次区分。加密无法防范在同一页面运行的恶意脚本。每个账号最多保留 200 个会话，每个会话至多 5 条，长建议分段保存。容量不足时可能仅在当前面板可用。关闭保留会停止读写，不会清除已存记录。只安装可信扩展
 - 后台在本机读取并解析 Codex++ 设置文件，检查当前登录方式和开关，只把两个开关的布尔值返回给界面。文件缺失或无法解析时，手动入口和保存功能暂时关闭，修复设置后可在本地拓展中重新启用。扩展向宿主的本地诊断日志写入固定事件名。包内没有账号、私钥或对话数据
-- 适配 Windows x64 商店版 Codex 26.1218.14179.0 及 Codex++ 2.9.27。依赖客户端内部编辑器与通信组件。其他版本未验证，若更新后入口消失，先核对登录、增强及开关，再检查扩展兼容性。结果还需本人核对，尤其是数字、引用和专有名词
+- 适配 Windows x64 商店版 Codex 26.1218.20922.0 和 Codex++ 2.9.27，保留 Codex 26.1218.14179.0 的入口识别。依赖客户端内部编辑器与通信组件。若后续更新后入口消失，先核对登录、增强及开关，再检查扩展兼容性。结果还需本人核对，尤其是数字、引用和专有名词
 
 ## 使用和授权
 
